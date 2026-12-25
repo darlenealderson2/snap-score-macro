@@ -1,0 +1,14 @@
+## Disclaimer
+
+Automating Snapchat violates their ToS. Accounts running this get flagged and
+device-banned. That's not a bug, it's how their server-side scoring works.
+This repo is a UI automation demo (pyautogui + keyboard + tkinter) against an
+already-logged-in browser session.
+
+- No credentials handled.
+- No private API called.
+- No tokens forged or replayed.
+
+This project is for educational purposes only. The author is not responsible
+for any banned accounts, damages, or consequences resulting from use of this
+software. Use at your own risk.

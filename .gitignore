@@ -1,0 +1,5 @@
+﻿__pycache__/
+*.pyc
+snap_config.json
+.venv/
+venv/
