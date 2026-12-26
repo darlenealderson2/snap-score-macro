@@ -6,6 +6,7 @@ Automatically sends snaps in Snapchat Web by clicking through the real interface
 ## Requirements
 
 - Windows 10 / 11
+- Linux is supported
 - Python 3.10+
 - Snapchat Web open and logged in
 - Display scaling at 100%
