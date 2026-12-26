@@ -11,6 +11,7 @@ from tkinter import ttk, messagebox
 import keyboard
 import pyautogui
 
+VERSION = "7.2"
 CONFIG_PATH = "snap_config.json"
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.10
@@ -25,6 +26,7 @@ DEFAULTS = {
     "duration_min": 30,
     "click_delay": 0.45,
     "cycle_delay": 2.0,
+    "safe_mode": False,
 }
 
 
@@ -43,30 +45,79 @@ def save_cfg(cfg):
         json.dump(cfg, f, indent=2)
 
 
-def slow_click(xy, base_delay):
+def slow_click(xy, base_delay, stop_check=None, safe=False):
+    """Click a coordinate. In safe mode: longer move, extra settle, abort on stop."""
+    if stop_check and stop_check():
+        return False
     x = xy[0] + random.randint(-2, 2)
     y = xy[1] + random.randint(-2, 2)
-    pyautogui.moveTo(x, y, duration=random.uniform(0.35, 0.55))
+    dur = random.uniform(0.55, 0.85) if safe else random.uniform(0.35, 0.55)
+    pyautogui.moveTo(x, y, duration=dur)
+    if stop_check and stop_check():
+        return False
+    if safe:
+        time.sleep(0.15)
     pyautogui.click()
-    time.sleep(base_delay + random.uniform(0.0, 0.12))
+    settle = (0.25 if safe else 0.0)
+    time.sleep(base_delay + settle + random.uniform(0.0, 0.12))
+    if safe and stop_check and stop_check():
+        return False
+    return True
 
 
-def send_one_cycle(cfg, shortcut_xy):
-    slow_click(cfg["shutter_xy"], cfg["click_delay"])
-    slow_click(cfg["send_to_xy"], cfg["click_delay"])
-    slow_click(shortcut_xy, cfg["click_delay"])
-    slow_click(cfg["select_all_xy"], cfg["click_delay"])
+def send_one_cycle(cfg, shortcut_xy, stop_check):
+    safe = bool(cfg.get("safe_mode"))
+    cd = cfg["click_delay"] * (1.6 if safe else 1.0)
+
+    # 1. shutter
+    if not slow_click(cfg["shutter_xy"], cd, stop_check, safe):
+        return False
+    # 2. Send To — in safe mode wait longer before tapping shortcut
+    if not slow_click(cfg["send_to_xy"], cd, stop_check, safe):
+        return False
+    if safe:
+        time.sleep(0.50)
+    # 3. shortcut
+    if not slow_click(shortcut_xy, cd, stop_check, safe):
+        return False
+    if safe:
+        time.sleep(0.40)
+    # 4. Select All
+    if not slow_click(cfg["select_all_xy"], cd, stop_check, safe):
+        return False
+    if safe:
+        time.sleep(0.30)
+    # 5. extra recipients
     for ex in cfg.get("extra_xy", []):
-        slow_click(ex, cfg["click_delay"] * 0.8)
-    slow_click(cfg["send_xy"], cfg["click_delay"] + 0.25)
-    time.sleep(cfg["cycle_delay"] + random.uniform(0.0, 0.25))
+        if not slow_click(ex, cd * 0.8, stop_check, safe):
+            return False
+    # 6. final send — safe mode clicks 3 times with pause between
+    if safe:
+        if not slow_click(cfg["send_xy"], cd, stop_check, True):
+            return False
+        time.sleep(0.35)
+        if not slow_click(cfg["send_xy"], cd, stop_check, True):
+            return False
+        time.sleep(0.35)
+        if not slow_click(cfg["send_xy"], cd, stop_check, True):
+            return False
+    else:
+        if not slow_click(cfg["send_xy"], cd + 0.25, stop_check, False):
+            return False
+    # 7. cycle delay
+    end = time.time() + cfg["cycle_delay"] + random.uniform(0.0, 0.25)
+    while time.time() < end:
+        if stop_check():
+            return False
+        time.sleep(0.05)
+    return True
 
 
 class SnapBotGUI:
     def __init__(self, root):
         self.root = root
-        self.root.title("Snap Score Macro")
-        self.root.geometry("500x790")
+        self.root.title(f"Snap Score Macro v{VERSION}")
+        self.root.geometry("500x860")
         self.root.resizable(False, False)
         self.cfg = load_cfg()
         self.running = False
@@ -89,12 +140,14 @@ class SnapBotGUI:
         ]:
             row = ttk.Frame(frm)
             row.pack(fill="x", pady=1)
-            ttk.Label(row, text=label, width=22).pack(side="left")
+            ttk.Label(row, text=label, width=20).pack(side="left")
             var = tk.StringVar()
             self.coord_vars[key] = var
             ttk.Label(row, textvariable=var, width=12).pack(side="left")
             ttk.Button(row, text="Set", width=5,
                        command=lambda k=key: self._calibrate_coord(k)).pack(side="right")
+            ttk.Button(row, text="Clear", width=6,
+                       command=lambda k=key: self._clear_coord(k)).pack(side="right", padx=2)
 
         ttk.Separator(frm, orient="horizontal").pack(fill="x", pady=5)
 
@@ -139,6 +192,10 @@ class SnapBotGUI:
         ttk.Spinbox(grid, from_=0.5, to=60.0, increment=0.5,
                     textvariable=self.cycle_var, width=8).grid(row=2, column=1, padx=6)
 
+        self.safe_var = tk.BooleanVar(value=bool(self.cfg.get("safe_mode")))
+        ttk.Checkbutton(grid, text="Safe mode (slower, 3x final send, extra settle)",
+                        variable=self.safe_var).grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
         ttk.Separator(frm, orient="horizontal").pack(fill="x", pady=5)
 
         self.start_btn = ttk.Button(frm, text="Start (F9)", command=self._start)
@@ -148,6 +205,8 @@ class SnapBotGUI:
 
         self.progress_var = tk.StringVar(value="Idle")
         ttk.Label(frm, textvariable=self.progress_var).pack(anchor="w", pady=4)
+
+        ttk.Label(frm, text=f"v{VERSION}", foreground="gray").pack(side="bottom", anchor="e")
 
         self._refresh()
 
@@ -175,6 +234,12 @@ class SnapBotGUI:
         self.root.deiconify()
         self._refresh()
         self.progress_var.set(f"Captured {key} = ({x},{y})")
+
+    def _clear_coord(self, key):
+        self.cfg[key] = None
+        save_cfg(self.cfg)
+        self._refresh()
+        self.progress_var.set(f"Cleared {key}")
 
     def _add_shortcut(self):
         self.root.withdraw()
@@ -232,6 +297,7 @@ class SnapBotGUI:
         self.cfg["duration_min"] = self.dur_var.get()
         self.cfg["click_delay"] = self.delay_var.get()
         self.cfg["cycle_delay"] = self.cycle_var.get()
+        self.cfg["safe_mode"] = bool(self.safe_var.get())
         save_cfg(self.cfg)
 
     def _start(self):
@@ -266,13 +332,16 @@ class SnapBotGUI:
                 if self.stop_flag or time.time() - start_ts >= total_sec:
                     break
                 try:
-                    send_one_cycle(self.cfg, sc)
+                    ok = send_one_cycle(self.cfg, sc, lambda: self.stop_flag)
+                    if not ok:
+                        break
                     cycles += 1
                     elapsed = int(time.time() - start_ts)
                     remain = total_sec - elapsed
-                    self.root.after(0, lambda c=cycles, e=elapsed, r=remain:
+                    tag = " [safe]" if self.cfg.get("safe_mode") else ""
+                    self.root.after(0, lambda c=cycles, e=elapsed, r=remain, t=tag:
                                     self.progress_var.set(
-                                        f"Cycles: {c} | Elapsed: {e//60}m{e%60}s | Remain: {r//60}m{r%60}s"))
+                                        f"Cycles: {c}{t} | Elapsed: {e//60}m{e%60}s | Remain: {r//60}m{r%60}s"))
                 except Exception as e:
                     self.root.after(0, lambda e=e: self.progress_var.set(f"Error: {e}"))
                     self.stop_flag = True
