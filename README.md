@@ -1,4 +1,4 @@
-# Snap Score Macro v9
+# Snap Score Macro v9.4
 
 Automatically sends snaps in Snapchat Web by clicking through the real interface. No APIs, no login tricks — it just controls your mouse in your already logged-in browser.
 
