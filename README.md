@@ -27,9 +27,30 @@ Automatically sends snaps in Snapchat Web by clicking through the real interface
 
 ### Linux
 
+Install system packages first, then the Python deps.
+
+**Debian / Ubuntu (apt)**
+
     sudo apt update
     sudo apt install python3 python3-pip python3-tk python3-dev scrot
     pip3 install pyautogui keyboard
+
+**Fedora (dnf)**
+
+    sudo dnf install python3 python3-pip python3-tkinter python3-devel scrot
+    pip3 install pyautogui keyboard
+
+**Arch (pacman)**
+
+    sudo pacman -S python python-pip tk scrot
+    pip3 install pyautogui keyboard
+
+**Gentoo (emerge)**
+
+    sudo emerge dev-lang/python dev-python/pip dev-tk/tk media-gfx/scrot
+    pip3 install pyautogui keyboard
+
+Then run:
 
     python3 snapscore_macro.py
 
